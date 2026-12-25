@@ -1974,13 +1974,14 @@ const NGUOI = {"anna": {"ten": "Cô Anna", "giong": "anna", "noi": "giọng Mỹ
         return html + esc(text.slice(pos));
       }
 
-      let practiceAgain = null, againExam = false;
+      let practiceAgain = null, againExam = false, sheetNow = null; // sheetNow: phiếu đang mở, để vẽ thành ảnh
       function openResult(r) {
         const h = r.past, k = h ? h.result : r.result, clips = h ? null : r.clips;
         const name = h ? h.name : r.test.name, g = h ? h.grade : r.test.grade;
         const test = h ? (/^quick/.test(h.id) ? makeQuick(g, Number(h.id.split("-")[1] || 0)) : COURSES[g].find((t) => t.id === h.id)) : r.test;
         againExam = (h ? h.mode : r.mode) === "exam";
         practiceAgain = test ? (test.quick ? makeQuick(g, test.level) : { ...test, grade: g }) : null;
+        sheetNow = { k, name, g, when: h ? h.when : Date.now(), exam: againExam };
         go("result");
         const said = k.answers.filter((a) => a.said).length;
         byId("v-result").innerHTML = `
@@ -1994,7 +1995,10 @@ const NGUOI = {"anna": {"ten": "Cô Anna", "giong": "anna", "noi": "giọng Mỹ
           <div><p>${vn(k.summary)}</p>${k.tips && k.tips.length ? `<ul class="fix">${k.tips.map((t) => `<li>${vn(t)}</li>`).join("")}</ul>` : ""}</div>
           <div class="row">${clips ? '<button class="btn" type="button" data-act="interview">Nghe cả buổi phỏng vấn</button>' : ""}
             ${practiceAgain ? '<button class="btn" type="button" id="again">' + (practiceAgain.quick ? "Làm đề mới" : "Luyện lại chủ đề này") + '</button>' : ""}
+            ${canSendImages() ? '<button class="btn" type="button" id="sendSheet">Gửi ảnh vào Zalo</button>' : ""}
+            <button class="btn" type="button" id="saveSheet">Tải ảnh phiếu chấm</button>
             <button class="btn" type="button" data-act="home">Về giáo trình</button></div>
+          <p class="alert" id="sheetNote" role="status" hidden></p>
           <p class="soft small">Điểm do máy chấm, để con tham khảo và luyện tập.</p></div>
           ${tallyHtml(k.answers, g)}
           <div class="sheet"><h2>${k.answers.length > 1 ? "Sửa từng câu" : "Sửa bài nói"}</h2>${k.answers.map((a) => `<div class="answer"><h3 lang="en">${k.answers.length > 1 ? `Câu ${Number(a.no || a.n)}. ` : ""}${esc(a.question)}</h3>${about(a.question).lv ? `<span class="lv">${LEVEL_NAME[about(a.question).lv]}</span>` : ""}
@@ -2002,10 +2006,191 @@ const NGUOI = {"anna": {"ten": "Cô Anna", "giong": "anna", "noi": "giọng Mỹ
           ${k.practice && k.practice.length ? `<div class="sheet"><h2>Từ và cụm từ nên luyện thêm</h2><div class="row" lang="en">${k.practice.map((w) => `<button class="btn slim" type="button" data-say="${esc(w)}"><svg width="20" height="20"><use href="#ear"/></svg>${esc(w)}</button>`).join("")}</div></div>` : ""}`;
       }
       byId("v-result").addEventListener("click", (e) => {
+        if (e.target.id === "saveSheet" || e.target.id === "sendSheet") return saveSheet(e.target.id === "sendSheet");
         if (e.target.id !== "again" || !practiceAgain) return;
         const t = practiceAgain;
         if (leaveRun()) openTest(t, t.quick && againExam ? "exam" : "practice");
       });
+
+      // ===================== TẢI ẢNH PHIẾU CHẤM =====================
+      // Vẽ ngay trong máy, không gửi gì ra ngoài
+      const canSendImages = () => { try { return matchMedia("(pointer: coarse)").matches && navigator.canShare({ files: [new File(["a"], "a.png", { type: "image/png" })] }); } catch (e) { return false; } };
+      async function sheetFile(sheet) {
+        if (sheet.file) return sheet.file;
+        await Promise.race([Promise.all([400, 600, 700].map((w) => document.fonts.load(w + ' 32px "Be Vietnam Pro"', "Aaếữđ"))), sleep(2500)]).catch(() => {}); // mạng chậm thì vẽ bằng chữ của máy
+        const who = student(), day = new Date(sheet.when);
+        const name = ["Phiếu chấm", who.ten, who.lop, sheet.name, [day.getDate(), day.getMonth() + 1, day.getFullYear()].join("-")].filter(Boolean).join(" - ").replace(/[\\/:*?"<>|\s]+/g, " ");
+        const blob = await new Promise((ok) => drawSheet(sheet, who).toBlob(ok, "image/png"));
+        if (!blob) throw new Error("toBlob");
+        return sheet.file = new File([blob], name + ".png", { type: "image/png" });
+      }
+      async function saveSheet(send) {
+        const sheet = sheetNow, buttons = ["saveSheet", "sendSheet"].map(byId).filter(Boolean);
+        if (!sheet || buttons.some((b) => b.disabled)) return;
+        const say = (t) => { if (sheetNow === sheet && byId("sheetNote")) alertBox("sheetNote", t); };
+        buttons.forEach((b) => { b.disabled = true; });
+        try {
+          const file = await sheetFile(sheet), files = [file];
+          const iphone = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+          if ((send || iphone) && navigator.canShare && navigator.canShare({ files })) { // bảng chia sẻ của máy: có Zalo, iPhone có thêm "Lưu hình ảnh"
+            try { await navigator.share({ files }); return say(""); } catch (e) {
+              if (e.name === "AbortError") return;
+              if (send && !sheet.again) { sheet.again = true; return say("Ảnh đã sẵn sàng. Con bấm lại nút Gửi ảnh vào Zalo nhé."); } // vẽ lâu quá thì máy đòi bấm lại
+            }
+          }
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(file); a.download = file.name;
+          document.body.append(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+          say("Đã lưu ảnh phiếu chấm vào mục Tải xuống của máy. Gửi vào Zalo thì con bật HD cho chữ nét nhé.");
+        } catch (e) {
+          console.log("Ảnh phiếu:", e);
+          say("Máy này chưa lưu được ảnh. Con chụp màn hình giúp nhé.");
+        } finally { buttons.forEach((b) => { b.disabled = false; }); }
+      }
+
+      // Chia phiếu thành cột như tờ báo để ra một ảnh gần vuông: Zalo thu nhỏ theo cạnh dài nhất (ảnh HD còn 2560), nên ảnh gần vuông giữ chữ to nhất
+      // cuts: chỗ giữa hai câu. rows: chỗ giữa hai dòng, chỉ dùng cho bài nói dài. headOf(cột): chiều cao phần đầu phiếu
+      function splitColumns(cuts, rows, end, colWidth, headOf) {
+        const solid = [0, ...cuts, end], points = [];
+        solid.forEach((v, i) => { points.push(v); if (solid[i + 1] - v > 1500) points.push(...rows.filter((r) => r > v + 200 && r < solid[i + 1] - 200)); });
+        const fill = (n, high) => { // xếp lần lượt vào n cột cao tối đa high, không vừa thì trả về null
+          const cols = [];
+          for (let i = 0; i < points.length - 1;) {
+            let j = i;
+            while (j + 1 < points.length && points[j + 1] - points[i] <= high) j++;
+            if (j === i || cols.length === n) return null;
+            cols.push([points[i], points[j]]); i = j;
+          }
+          return cols;
+        };
+        let best = null;
+        for (let n = 1; n <= 6; n++) {
+          let low = end / n, high = end;
+          while (high - low > 4) { const mid = (low + high) / 2; if (fill(n, mid)) high = mid; else low = mid; }
+          const cols = fill(n, high), side = Math.max(cols.length * colWidth, headOf(cols.length) + high);
+          if (!best || side < best.side * 0.97) best = { cols, side, high };
+        }
+        return best;
+      }
+
+      function drawSheet({ k, name, g, when, exam }, who) {
+        const W = 1080, PAD = 56, css = getComputedStyle(document.documentElement), color = (n) => css.getPropertyValue("--" + n).trim();
+        const INK = color("ink"), SOFT = color("ink-soft"), RED = color("red"), RIGHT = color("right"), BOARD = color("board"), LINE = color("line"), TINT = color("tint"), CHALK = color("chalk");
+        const ctx = document.createElement("canvas").getContext("2d"), ops = [], cuts = [], rows = [];
+        let y = 0;
+        const font = (size, weight) => `${weight} ${size}px "Be Vietnam Pro", system-ui, sans-serif`;
+        const rect = (x, top, w, h, fill, at = ops.length) => ops.splice(at, 0, (c) => { c.fillStyle = fill; c.fillRect(x, top, w, h); });
+        // Một đoạn gồm nhiều mẩu chữ [nội dung, màu, độ đậm, gạch bỏ, cỡ riêng], tự xuống hàng khi hết chỗ
+        function text(runs, { size = 31, gap = 12, x = PAD, right = W - PAD } = {}) {
+          const step = Math.round(size * 1.42);
+          let at = x;
+          rows.push(y);
+          for (const [words, fill = INK, weight = 400, strike, own = size] of runs) {
+            const f = font(own, weight);
+            ctx.font = f;
+            for (const part of words.match(/\S{1,45}\s*|\s+/g) || []) {
+              const w = ctx.measureText(part.trimEnd()).width, full = ctx.measureText(part).width;
+              if (at > x && at + w > right) { at = x; y += step; rows.push(y); }
+              if (at === x && !part.trim()) continue;
+              const px = at, py = y + step / 2 + (size - own) * 0.36; // chữ nhỏ vẫn đứng cùng chân dòng
+              ops.push((c) => { c.font = f; c.fillStyle = fill; c.fillText(part, px, py); if (strike) c.fillRect(px, py, full, Math.max(2, size / 14)); });
+              at += full;
+            }
+          }
+          y += step + gap;
+        }
+        // Đổi HTML nhận xét của trang thành chữ trên ảnh, nên trang sửa sao thì ảnh theo vậy
+        const runsOf = (el, fill = INK, weight = 400, strike = false) => [...el.childNodes].flatMap((n) => {
+          if (n.nodeType === 3) return [[n.data.replace(/\s+/g, " "), fill, weight, strike]];
+          const tag = n.tagName;
+          if (tag === "BR") return [["  "]]; // trên ảnh thì lời giải thích nối luôn sau chỗ sửa
+          if (tag === "DEL") return runsOf(n, RED, weight, true);
+          if (tag === "INS") return runsOf(n, n.closest(".said") ? RED : RIGHT, 700);
+          return runsOf(n, n.matches(".small, .soft") ? SOFT : fill, tag === "B" ? 700 : weight, strike);
+        });
+        function blocks(el, x = PAD, right = W - PAD) {
+          for (const n of el.children) {
+            if (n.tagName === "BUTTON") continue;
+            if (n.tagName === "UL") {
+              for (const li of n.children) { const top = y; text([["•", SOFT, 700]], { x: x + 6, right, gap: 0 }); y = top; text(runsOf(li), { x: x + 34, right, gap: 6 }); }
+              y += 6;
+            } else if (n.className === "coach") { // trên ảnh thì gộp thành một đoạn cho gọn
+              y += 4;
+              text([...n.querySelectorAll("b, p, li")].flatMap((q) => [...runsOf(q, SOFT, q.tagName === "B" ? 600 : 400), [q.tagName === "B" ? ": " : " "]]), { x, right, size: 28, gap: 16 });
+            } else if (n.tagName === "DIV") { // khung "Nói hay hơn"
+              const at = ops.length, top = y + 4;
+              y = top + 20;
+              blocks(n, x + 24, right - 24);
+              y += 10;
+              rect(x, top, right - x, y - top, TINT, at);
+              y += 18;
+            } else text(runsOf(n, n.matches(".soft") ? SOFT : INK, n.tagName === "B" ? 700 : 400), { x, right, size: n.matches(".small") ? 28 : 31, gap: 10 });
+          }
+        }
+        const html = (s) => { const t = document.createElement("template"); t.innerHTML = `<div>${s}</div>`; return t.content.firstChild; };
+        const rule = (above, below) => { y += above; rect(PAD, y, W - PAD * 2, 2, LINE); y += below; cuts.push(y - 8); };
+        const head = (s) => { rule(22, 26); text([[s, BOARD, 700]], { size: 40, gap: 16 }); };
+
+        // Cột đầu: từng tiêu chí, rồi nhận xét chung
+        const said = k.answers.filter((a) => a.said).length, bars = CRITERIA.filter(([c]) => c in k.scores);
+        bars.forEach(([c, label]) => {
+          const at = y;
+          text([[label]], { size: 34, gap: 8 });
+          rect(270, at + 16, 640, 16, "#dfe8e3"); rect(270, at + 16, 64 * k.scores[c], 16, BOARD);
+          y = at; text([[show(k.scores[c]), INK, 700]], { x: 946, size: 34, gap: 8 });
+        });
+        y += 14;
+        text([[k.answers.length > 1 ? `Chấm trên ${said} câu.` : "Chấm trên 1 bài nói.", SOFT], [k.asked > said ? " Nếu thi thật, câu bỏ trống tính 0 điểm: " : "", SOFT], [k.asked > said ? show(k.total * said / k.asked) + "/10" : "", INK, 700]], { size: 28, gap: 16 });
+        blocks(html(`<p>${vn(k.summary)}</p>${k.tips && k.tips.length ? `<ul>${k.tips.map((t) => `<li>${vn(t)}</li>`).join("")}</ul>` : ""}`));
+
+        const tally = [...html(tallyHtml(k.answers, g)).querySelectorAll(".tally > div")];
+        if (tally.length) {
+          head("Trôi chảy và mạch lạc");
+          for (let i = 0; i < tally.length; i += 3) {
+            const at = y;
+            tally.slice(i, i + 3).forEach((d, j) => { y = at; const x = PAD + j * 325; text([[d.firstChild.textContent, BOARD, 700]], { x, size: 42, gap: 0 }); text([[d.lastChild.textContent]], { x, size: 28, gap: 16 }); });
+          }
+        }
+        head(k.answers.length > 1 ? "Sửa từng câu" : "Sửa bài nói");
+        k.answers.forEach((a, i) => {
+          if (i) rule(14, 24);
+          const lv = about(a.question).lv;
+          text([[(k.answers.length > 1 ? `Câu ${Number(a.no || a.n)}. ` : "") + a.question + " ", INK, 700], [lv ? `(${LEVEL_NAME[lv]})` : "", SOFT, 600]], { size: 34 });
+          blocks(html(noteHtml(a, g)));
+        });
+        if (k.practice && k.practice.length) { head("Từ và cụm từ nên luyện thêm"); text([[k.practice.join("; ") + "."]]); }
+        y += 22; rect(PAD, y, W - PAD * 2, 2, LINE); y += 22;
+        text([["Phòng nói New Tran. Điểm do máy chấm, để con tham khảo và luyện tập.", SOFT]], { size: 26, gap: 30 });
+
+        // Ghép: đầu phiếu chạy ngang, bên dưới là các cột. Chữ ở đầu phiếu to theo khổ ảnh, để nhìn ảnh nhỏ trong nhóm vẫn thấy tên và điểm
+        const COL = W - PAD, zoom = (n) => 0.75 + n * 0.35, headOf = (n) => 290 * zoom(n), { cols, high } = splitColumns(cuts, rows, y, COL, headOf);
+        const z = zoom(cols.length), top = headOf(cols.length) + 36, wide = cols.length * COL + PAD, tall = top + high + 30;
+        const canvas = document.createElement("canvas"), c = canvas.getContext("2d"), scale = Math.min(1, Math.sqrt(16e6 / (wide * tall))); // iPhone giới hạn cỡ ảnh
+        canvas.width = Math.floor(wide * scale); canvas.height = Math.floor(tall * scale);
+        c.scale(scale, scale);
+        c.fillStyle = "#fff"; c.fillRect(0, 0, wide, tall);
+        c.textBaseline = "middle";
+        cols.forEach(([from, to], i) => {
+          c.save();
+          c.beginPath(); c.rect(i * COL, top, W, to - from); c.clip();
+          c.translate(i * COL, top - from);
+          ops.forEach((draw) => draw(c));
+          c.restore();
+          if (i) { c.fillStyle = LINE; c.fillRect(i * COL + PAD / 2 - 1, top, 2, high); }
+        });
+        const put = (s, x, at, size, weight, fill, room) => { c.font = font(size * z, weight); c.fillStyle = fill; c.fillText(s, x, at * z, room); return Math.min(c.measureText(s).width, room || 1e9); };
+        c.fillStyle = color("board-deep"); c.fillRect(0, 0, wide, headOf(cols.length));
+        c.textAlign = "right";
+        const ten = put("/10", wide - PAD, 172, 52, 600, color("chalk-dim")), point = put(show(k.total), wide - PAD - ten - 6 * z, 148, 150, 700, color("yellow"));
+        c.textAlign = "left";
+        const room = wide - PAD * 2 - ten - point - 40 * z, teacher = (byId("marquee").textContent || MARQUEE).replace(/★/g, "").trim();
+        put([who.ten, who.lop && "lớp " + who.lop].filter(Boolean).join(", ") || "Phiếu chấm bài nói", PAD, 70, 60, 700, CHALK, room);
+        put(`Phiếu chấm bài nói, ${exam ? "thi thử" : "luyện tập"} khối ${g}, ${new Date(when).toLocaleDateString("vi-VN")}`, PAD, 134, 32, 400, CHALK, room);
+        put(name, PAD, 182, 32, 600, CHALK, room);
+        put(teacher, PAD, 236, 28, 600, color("yellow"), room);
+        return canvas;
+      }
 
       function saveHistory(r) {
         if (r.logged === r.result) return;
