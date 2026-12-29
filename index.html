@@ -229,6 +229,7 @@
         <button type="button" data-go="tips">Mẹo thi</button>
         <button type="button" data-go="history">Kết quả<span class="wide"> của con</span></button>
         <button type="button" data-go="maker"><span class="wide">Thầy cô </span>ra đề</button>
+        <button type="button" id="toAdmin" hidden>Quản trị</button>
       </nav>
     </div></header>
     <div class="marquee"><span id="marquee"></span></div>
@@ -242,7 +243,7 @@
           <p id="lockNote" class="alert bad" role="alert" hidden></p>
           <button class="btn go" id="lockBtn">Vào phòng nói</button>
         </form>
-        <p style="text-align:center"><button class="btn slim" type="button" data-gv>Thầy cô đổi dòng chữ chạy</button></p>
+        <p style="text-align:center"><button class="btn slim" type="button" data-gv>Thầy cô đổi dòng chữ chạy</button> <a class="btn slim" href="quan-tri.html">Trang quản trị</a></p>
       </section>
 
       <section class="view" id="v-gv" hidden>
@@ -337,7 +338,7 @@
 
       <section class="view" id="v-maker" hidden>
         <div><h1>Thầy cô ra đề riêng</h1><p class="soft">Gõ câu hỏi bằng chữ, giáo viên ảo sẽ tự đọc. Mỗi dòng là một câu.</p>
-          <p style="margin-top:10px"><button class="btn slim" type="button" data-gv>Đổi dòng chữ chạy của thầy cô</button></p></div>
+          <p style="margin-top:10px"><button class="btn slim" type="button" data-gv>Đổi dòng chữ chạy của thầy cô</button> <a class="btn slim" href="quan-tri.html">Trang quản trị, cấp mã</a></p></div>
         <form class="sheet" id="makerForm">
           <div class="two">
             <label class="f">Tên đề<input id="mkTitle" maxlength="80" required placeholder="Unit 3 – Community Service" /></label>
@@ -468,7 +469,7 @@ const NGUOI = {"anna": {"ten": "Cô Anna", "giong": "anna", "noi": "giọng Mỹ
       const timesOf = (test) => test.quick ? TIMES_QUICK : Number(test.grade) >= 8 ? TIMES_8 : TIMES;
       // Địa chỉ sổ mã (ma-kich-hoat/Code.gs). Để trống thì ai cũng vào được
       const GIONG_URL = "https://cdn.jsdelivr.net/gh/anhb7740-wq/New-Tran-Speaking-App@giong-1/"; // thư mục các câu đọc sẵn: anna/, ben/, mỗi thư mục có moc.json
-      const LICENSE_URL = "https://script.google.com/macros/s/AKfycbyz175FjZ3Eq9rDg-T1wQegO1E-68plFdpgomU-3dyyzZjxTPYLvu-tNJBznKAV6Mw5/exec";
+      const LICENSE_URL = "https://script.google.com/macros/s/AKfycbzk0hYUWM4LszHcHyrRG6ndZQEC_jAEb2ZHliueuHHC0ySC6xLVqgTwC29HXrYZyYBs/exec";
       // Dòng chữ chạy khi sổ mã chưa trả về dòng của giáo viên nào
       const MARQUEE = "★ Mr. Tân Trần Ngọc – Xuân Phú lower secondary school ★";
       const REPLAYS = 1;            // khi thi được nghe lại câu hỏi mấy lần
@@ -749,7 +750,7 @@ const NGUOI = {"anna": {"ten": "Cô Anna", "giong": "anna", "noi": "giọng Mỹ
       async function recheck() {
         if (!LICENSE_URL || !pass) return;
         const r = await askLicense("kiem_tra", pass.ma);
-        if (r.ok) return keepPass(r);
+        if (r.ok) { keepPass(r); flushScores(); return; }
         if (r.code === "mang" || !LOCK_TEXT[r.code]) return;
         const ma = pass.ma, wait = setInterval(() => {
           if (run && !run.done) return;
@@ -763,6 +764,7 @@ const NGUOI = {"anna": {"ten": "Cô Anna", "giong": "anna", "noi": "giọng Mỹ
       function go(name) {
         if (!unlocked() && name !== "gv") name = "lock";
         byId("nav").hidden = !unlocked();
+        byId("toAdmin").hidden = !(pass && /^CHU/i.test(pass.ma || "")); // máy vào bằng mã chủ thì có lối sang trang quản trị
         view = name;
         document.querySelectorAll("main > .view").forEach((v) => { v.hidden = v.id !== "v-" + name; });
         document.querySelectorAll("#nav button").forEach((b) => {
@@ -777,6 +779,7 @@ const NGUOI = {"anna": {"ten": "Cô Anna", "giong": "anna", "noi": "giọng Mỹ
         scrollTo(0, 0);
       }
       const unsaved = () => run && !run.done && (run.clips.size || byId("draftText").value.trim()); // đang có bài chưa chấm, chưa nộp
+      byId("toAdmin").addEventListener("click", () => { if (leaveRun()) location.href = "quan-tri.html"; });
       byId("nav").addEventListener("click", (e) => {
         const to = e.target.closest("[data-go]");
         if (to && leaveRun()) go(to.dataset.go);
@@ -2036,7 +2039,7 @@ const NGUOI = {"anna": {"ten": "Cô Anna", "giong": "anna", "noi": "giọng Mỹ
             <button class="btn" type="button" id="saveSheet">Tải ảnh phiếu chấm</button>
             <button class="btn" type="button" data-act="home">Về giáo trình</button></div>
           <p class="alert" id="sheetNote" role="status" hidden></p>
-          <p class="soft small">Điểm do máy chấm, để con tham khảo và luyện tập.</p></div>
+          <p class="soft small">Điểm do máy chấm, để con tham khảo và luyện tập.${LICENSE_URL ? " Thầy cô cũng xem được điểm này." : ""}</p></div>
           ${tallyHtml(k.answers, g)}
           <div class="sheet"><h2>${k.answers.length > 1 ? "Sửa từng câu" : "Sửa bài nói"}</h2>${k.answers.map((a) => `<div class="answer"><h3 lang="en">${k.answers.length > 1 ? `Câu ${Number(a.no || a.n)}. ` : ""}${esc(a.question)}</h3>${about(a.question).lv ? `<span class="lv">${LEVEL_NAME[about(a.question).lv]}</span>` : ""}
             ${clips && clips.has(a.n) ? `<audio controls preload="metadata" src="${clips.get(a.n).url}"></audio>` : ""}${noteHtml(a, g)}${samplesHtml(a.question)}</div>`).join("")}</div>
@@ -2235,6 +2238,29 @@ const NGUOI = {"anna": {"ten": "Cô Anna", "giong": "anna", "noi": "giọng Mỹ
         const entry = { key: whoKey(), id: r.test.id, name: r.test.name, grade: r.test.grade, mode: r.mode, when: Date.now(), total: r.result.total, result: r.result };
         let all = [entry, ...store.get("history", [])].slice(0, 40);
         while (all.length && !store.set("history", all)) all = all.slice(0, Math.floor(all.length / 2)); // bộ nhớ đầy thì bỏ bài cũ nhất
+        reportScore(r, entry);
+      }
+      // Gửi điểm của bài (không gửi ghi âm) về sổ của thầy cô để xem theo lớp. Mất mạng thì cất lại, lần sau gửi tiếp, không làm phiền con
+      function reportScore(r, entry) {
+        if (!LICENSE_URL || !pass || /^CHU/i.test(pass.ma || "")) return;
+        const k = r.result, said = k.answers.filter((a) => a.said);
+        r.scoreId = r.scoreId || Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+        const one = { id: r.scoreId, bai: entry.name, khoi: entry.grade, kieu: entry.mode === "exam" ? "thi" : "luyen", diem: k.total, d: k.scores, cau: said.length, hoi: k.asked || k.answers.length,
+          giay: Math.round(said.reduce((s, a) => s + (a.seconds || 0), 0)), loi: [...new Set(said.flatMap((a) => (a.errors || []).map((e) => e.wrong + " → " + e.right)))].slice(0, 8).join("; ").slice(0, 500), nx: String(k.summary || "").slice(0, 400), xem: String(warnOf(r) || "").slice(0, 200) };
+        store.set("scores", [...store.get("scores", []).filter((x) => x.id !== one.id), one].slice(-20));
+        flushScores();
+      }
+      let flushing = false;
+      async function flushScores() {
+        if (flushing || !LICENSE_URL || !pass) return;
+        flushing = true;
+        try {
+          for (const one of store.get("scores", [])) {
+            const r = await askLicense("diem", pass.ma, one);
+            if (!r.ok && r.code !== "loi") break; // mất mạng, mã khóa: để lại lần sau
+            store.set("scores", store.get("scores", []).filter((x) => x.id !== one.id || JSON.stringify(x) !== JSON.stringify(one)));
+          }
+        } finally { flushing = false; }
       }
       function renderHistory() {
         const list = myHistory(), w = student();
@@ -2286,7 +2312,7 @@ const NGUOI = {"anna": {"ten": "Cô Anna", "giong": "anna", "noi": "giọng Mỹ
 
       if (/FBAN|FBAV|Zalo/i.test(navigator.userAgent)) byId("inapp").hidden = false;
       if (LICENSE_URL && pass && !unlocked()) { byId("code").value = pass.ma; alertBox("lockNote", LOCK_TEXT.lau); }
-      go("home"); renderFoot(); recheck();
+      go(location.hash === "#ra-de" ? "maker" : "home"); renderFoot(); recheck();
     </script>
   </body>
 </html>
